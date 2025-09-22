@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Galaxy Grab — Mini Game</title>
+<style>
+  :root{
+    --bg:#071028; --panel:#0f2540; --accent:#f2d59b; --muted:#9fb6d6;
+  }
+  html,body { height:100%; margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Arial; background: radial-gradient(ellipse at 30% 10%, #0b2a44 0%, transparent 30%), var(--bg); color:#eaf3ff; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:420px; margin:24px auto; padding:18px; border-radius:12px; background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); box-shadow: 0 6px 24px rgba(2,6,23,0.6); }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  h1 { font-size:20px; margin:0; color:var(--accent); letter-spacing:0.6px; }
+  .meta { text-align:right; font-size:13px; color:var(--muted); }
+  #gameCanvas { display:block; background: radial-gradient(ellipse at 50% 30%, #02122a 0%, #041829 40%, transparent 60%), transparent; width:100%; height:560px; border-radius:10px; margin-top:12px; touch-action: none; }
+  .controls { display:flex; gap:8px; margin-top:12px; align-items:center; }
+  .btn { background:linear-gradient(180deg,#163a61,#0f2540); border:1px solid rgba(255,255,255,0.03); color:var(--accent); padding:8px 12px; border-radius:8px; cursor:pointer; font-weight:600; }
+  .small { font-size:13px; padding:6px 10px; }
+  .hud { display:flex; justify-content:space-between; margin-top:10px; align-items:center;}
+  .stat { font-size:14px; color:var(--muted); }
+  .bigscore { font-weight:700; color:#fff; font-size:28px; }
+  .footer { margin-top:12px; font-size:13px; color:var(--muted); text-align:center; }
+  @media (max-width:460px){ .wrap{margin:8px} #gameCanvas{height:480px;} }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Galaxy Grab</h1>
+      <div class="meta">Tap only <strong>spiral galaxies</strong></div>
+    </header>
+
+    <canvas id="gameCanvas" width="420" height="560" aria-label="Galaxy Grab play area"></canvas>
+
+    <div class="hud">
+      <div class="stat">Time: <span id="time">30</span>s</div>
+      <div class="bigscore"><span id="score">0</span></div>
+      <div class="stat">Level: <span id="level">1</span></div>
+    </div>
+
+    <div class="controls">
+      <button id="startBtn" class="btn">Start Game</button>
+      <button id="restartBtn" class="btn small">Restart</button>
+      <div style="flex:1"></div>
+      <div style="color:var(--muted); font-size:13px">Stars: <span id="stars">—</span></div>
+    </div>
+
+    <div class="footer">Tap/click spirals for +10. Wrong tap -5. Level up increases speed. Gold = 150+</div>
+  </div>
+
+<script>
+/* Galaxy Grab — Simple playable implementation */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d', { alpha: true });
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+const timeEl = document.getElementById('time');
+const scoreEl = document.getElementById('score');
+const levelEl = document.getElementById('level');
+const starsEl = document.getElementById('stars');
+
+let width = canvas.width, height = canvas.height;
+function resizeToCSS(){
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(320, Math.floor(rect.width));
+  canvas.height = Math.floor(rect.width * 560/420);
+  width = canvas.width; height = canvas.height;
+}
+window.addEventListener('resize', () => { resizeToCSS(); drawBackground(); });
+resizeToCSS();
+
+let objects = [], lastSpawn=0, spawnInterval=800;
+let running=false, score=0, timeLeft=30, level=1;
+let lastTime=0, gameover=false;
+
+function rand(min,max){ return Math.random()*(max-min)+min; }
+function newObj(){
+  const r = Math.random();
+  let type;
+  if (level >= 3 && Math.random() < 0.07) type = 'blackhole';
+  else if (r < 0.45) type='spiral';
+  else if (r < 0.77) type='elliptical';
+  else type='irregular';
+  const size = rand(30,80) * (width/420);
+  const x = rand(size/2, width-size/2);
+  const y = rand(-80, height*0.8);
+  const speed = rand(20, 60) * (level*0.6);
+  return { type,x,y,size,speed,hit:false, id: Math.random() };
+}
+
+function spawnIfNeeded(now){
+  if (now - lastSpawn > spawnInterval){
+    objects.push(newObj());
+    lastSpawn = now;
+    if (Math.random() < 0.25) objects.push(newObj());
+  }
+}
+
+function update(dt){
+  for (let o of objects){
+    o.y += o.speed * dt;
+  }
+  objects = objects.filter(o => o.y - o.size < height + 50 && !o.removed);
+}
+
+function drawBackground(){
+  ctx.clearRect(0,0,width,height);
+  ctx.fillStyle = '#02122a';
+  ctx.fillRect(0,0,width,height);
+}
+
+function drawGalaxy(o){
+  const x=o.x, y=o.y, s=o.size;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.fillStyle = (o.type==='spiral')?'#ff9':'#9cf';
+  ctx.beginPath(); ctx.arc(0,0,s*0.4,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function draw(){
+  drawBackground();
+  for (let o of objects) drawGalaxy(o);
+}
+
+function gameLoop(now){
+  if (!running) return;
+  if (!lastTime) lastTime = now;
+  const dt = (now - lastTime)/1000;
+  lastTime = now;
+  spawnIfNeeded(now);
+  update(dt);
+  draw();
+  timeLeft -= dt;
+  if (timeLeft <= 0){ timeLeft = 0; endGame(); return; }
+  timeEl.textContent = Math.ceil(timeLeft);
+  requestAnimationFrame(gameLoop);
+}
+
+function startGame(){
+  running = true; gameover=false;
+  objects = []; lastSpawn=0; score=0; timeLeft=30;
+  level = 1; spawnInterval = 900;
+  scoreEl.textContent = score;
+  levelEl.textContent = level;
+  starsEl.textContent = '—';
+  lastTime = 0;
+  requestAnimationFrame(gameLoop);
+}
+
+function restartGame(){
+  running=false; lastTime=0;
+  objects = []; score=0; timeLeft=30; level=1; spawnInterval=900;
+  scoreEl.textContent=0; timeEl.textContent=30; levelEl.textContent=1; starsEl.textContent='—';
+  drawBackground(); draw();
+}
+
+function endGame(){
+  running=false; gameover=true;
+  let s = 0;
+  if (score >= 150) s = 3;
+  else if (score >=100) s = 2;
+  else if (score >=50) s = 1;
+  starsEl.textContent = s ? '★'.repeat(s) : 'None';
+  setTimeout(()=> {
+    alert(`Time! Your score: ${score}\nStars: ${s ? '★'.repeat(s) : 'None'}\nClick Restart to try again.`);
+  }, 120);
+}
+
+function handleTap(x,y){
+  if (!running) return;
+  for (let i = objects.length - 1; i >= 0; i--){
+    const o = objects[i];
+    const dx = x - o.x, dy = y - o.y;
+    if (Math.sqrt(dx*dx + dy*dy) < o.size*0.5){
+      if (o.hit) return;
+      o.hit = true;
+      if (o.type === 'spiral') score += 10;
+      else score -= 5;
+      score = Math.max(0, Math.round(score));
+      scoreEl.textContent = score;
+      setTimeout(() => { o.removed = true; }, 220);
+      if (score >= 30 && level === 1) { level = 2; spawnInterval = 650; levelEl.textContent = level; }
+      if (score >= 80 && level === 2) { level = 3; spawnInterval = 500; levelEl.textContent = level; }
+      return;
+    }
+  }
+  score = Math.max(0, score - 2);
+  scoreEl.textContent = score;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (canvas.width/rect.width);
+  const y = (e.clientY - rect.top) * (canvas.height/rect.height);
+  handleTap(x,y);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === ' '){ if (!running) startGame(); }
+});
+
+startBtn.addEventListener('click', () => { if (!running) startGame(); });
+restartBtn.addEventListener('click', () => { restartGame(); });
+
+drawBackground();
+draw();
+</script>
+</body>
+</html>
